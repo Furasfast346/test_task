@@ -16,8 +16,14 @@ class PriceRepository:
         self.session.refresh(record)
         return record
 
+    def create_snapshot(self, prices: dict[str, float], timestamp: int) -> None:
+        records = [Price(ticker=ticker, price=price, timestamp=timestamp)
+                   for ticker, price in prices.items()]
+        self.session.add_all(records)
+        self.session.commit()
+
     def list_by_ticker(self, ticker: str) -> list[Price]:
-        statement = select(Price).where(Price.ticker == ticker).order_by(Price.timestamp)
+        statement = select(Price).where(Price.ticker == ticker).order_by(Price.timestamp, Price.id)
         return list(self.session.scalars(statement).all())
 
     def latest_by_ticker(self, ticker: str) -> Price | None:
@@ -35,6 +41,6 @@ class PriceRepository:
         statement = (
             select(Price)
             .where(Price.ticker == ticker, Price.timestamp >= start, Price.timestamp < end)
-            .order_by(Price.timestamp)
+            .order_by(Price.timestamp, Price.id)
         )
         return list(self.session.scalars(statement).all())
