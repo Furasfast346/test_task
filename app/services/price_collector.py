@@ -15,8 +15,7 @@ class PriceCollector:
         timestamp = int(time.time())
         with SessionLocal() as session:
             repository = PriceRepository(session)
-            for ticker, price in prices.items():
-                repository.create(ticker=ticker, price=price, timestamp=timestamp)
+            repository.create_snapshot(prices, timestamp)
         return len(prices)
 
     def collect_sync(self) -> int:
