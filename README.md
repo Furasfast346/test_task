@@ -1,41 +1,66 @@
 # Durable Job Queue
 
-A FastAPI API and a separate worker for persistent jobs. Submit a job, poll its status, cancel a queued job or inspect queue statistics. The example handler aggregates integer monetary amounts; the focus is scheduling and failure recovery.
+[![CI](https://github.com/Furasfast346/test_task/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Furasfast346/test_task/actions/workflows/ci.yml)
 
-## Run
+A persistent background job service with a FastAPI endpoint, separate worker and browser dashboard. The example job aggregates integer monetary amounts; the interesting part is what happens when requests repeat or workers fail.
+
+**Python · FastAPI · SQLite WAL · Docker Compose · pytest**
+
+## Try it
 
 ```bash
 docker compose up --build
 ```
 
-Open http://localhost:8000 for the queue dashboard or /docs for Swagger. Or install requirements-dev.txt in a virtual environment and run `uvicorn app.main:app` and `python -m app.worker` in separate terminals.
+Open [the dashboard](http://localhost:8000) or [Swagger](http://localhost:8000/docs). Submit a job, watch its state change, inspect the result and filter the queue.
 
 ```bash
 curl -i -X POST http://localhost:8000/jobs \
-  -H 'Content-Type: application/json' -H 'Idempotency-Key: report-001' \
+  -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: report-001' \
   -d '{"values_cents":[1200,3400,-500],"max_attempts":3}'
 ```
 
-The first submission returns 202 and Location. The same key and payload return the original job (200); different payload under the same key returns 409. GET /jobs/{id} returns status and result. POST /jobs/{id}/cancel cancels a queued job; running jobs are not interrupted. GET /stats returns counts by state.
-
-## Dashboard
-
-Submit sample jobs, inspect counts and filter recent jobs by state. A queued job can be cancelled from its row. The dashboard refreshes automatically every three seconds; a worker must be running for execution.
-
-`GET /jobs?status=queued&limit=50&offset=0` returns a bounded page of jobs, newest first. Offset pagination is intended for this small single-user demo; under concurrent submissions a page may shift.
+The first submission returns 202 and a Location header. Repeating the same key and payload returns the original job (200); changing the payload with the same key returns 409.
 
 ## Architecture
 
-API → SQLite queue ← worker. Both processes share a database. The worker claims a job in a short atomic write transaction, then releases the DB lock before execution. It writes results only while it owns a valid lease. Expired claims can be recovered, exhausted jobs fail, and handler failures trigger bounded exponential backoff.
+```mermaid
+flowchart LR
+    U[Client or dashboard] --> A[FastAPI]
+    A --> Q[(Persistent queue)]
+    W[Worker] -->|Atomic claim| Q
+    W --> H[Job handler]
+    H -->|Result or retry| Q
+    Q --> A
+```
 
-Delivery is at least once, not exactly once. A crash after execution may cause re-execution. The demo handler is pure and can be repeated safely. A unique database key prevents duplicate submission. Cancellation and claiming are serialized.
+A short write transaction claims work and issues a lease token. Execution happens outside the transaction. A worker can commit its result only while it owns a valid lease; expired claims can be recovered. Handler errors trigger bounded exponential backoff.
 
-SQLite suits a single-host demo; use PostgreSQL or a proper broker for larger workloads. The worker assumes short jobs, and does not renew leases automatically. The API has no tenant isolation, quotas or authentication. Do not expose it directly on the internet.
+## API
 
-## Verification
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | /jobs | Submit with idempotency key |
+| GET | /jobs | Filtered, paginated job list |
+| GET | /jobs/{id} | Status and result |
+| POST | /jobs/{id}/cancel | Cancel queued work |
+| GET | /stats | Counts by state |
+| GET | /health | Database check |
+
+## Development
 
 ```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-Tests cover HTTP validation, idempotency, concurrent claims and submissions, retries, stale leases, exhaustion, cancellation and queue counts. The previous market collector is preserved in the [legacy branch](https://github.com/Furasfast346/test_task/tree/archive/legacy-market-collector).
+Start `uvicorn app.main:app` and `python -m app.worker` in separate terminals. CI builds both containers and submits a real job to the worker, in addition to checking idempotency, concurrent claims, retries, stale leases and cancellation.
+
+## Trade-offs
+
+At-least-once execution, not exactly once: a crash may cause re-execution, so handlers must be safe to repeat. SQLite is suitable for a single-host demo; a larger deployment would use PostgreSQL or a broker. Leases are not renewed automatically; running jobs cannot be cancelled. Offset pagination may shift under concurrent writes. No authentication or tenant isolation; keep it local.
+
+[Previous market collector (legacy branch)](https://github.com/Furasfast346/test_task/tree/archive/legacy-market-collector)
