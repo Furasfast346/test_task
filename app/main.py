@@ -1,11 +1,13 @@
 import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Annotated
 
-from fastapi import FastAPI, Header, HTTPException, Response
+from fastapi import FastAPI, Header, HTTPException, Query, Response
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, StrictInt
 
-from .store import JobStore, KeyConflict
+from .store import JobStore, KeyConflict, STATES
 
 
 class JobInput(BaseModel):
@@ -22,6 +24,17 @@ def create_app(store: JobStore | None = None):
         yield
 
     app = FastAPI(title="Durable Job Queue", lifespan=lifespan)
+
+    @app.get("/", include_in_schema=False)
+    def dashboard():
+        return FileResponse(Path(__file__).parent / "dashboard.html", media_type="text/html")
+
+    @app.get("/jobs")
+    def list_jobs(status: str | None = None, limit: int = Query(50, ge=1, le=100),
+                  offset: int = Query(0, ge=0, le=10000)):
+        if status is not None and status not in STATES:
+            raise HTTPException(422, "Unknown job status")
+        return store.list_jobs(status, limit, offset)
 
     @app.get("/health")
     def health():
