@@ -8,7 +8,7 @@ A FastAPI API and a separate worker for persistent jobs. Submit a job, poll its 
 docker compose up --build
 ```
 
-Open http://localhost:8000/docs. Or install requirements-dev.txt in a virtual environment and run `uvicorn app.main:app` and `python -m app.worker` in separate terminals.
+Open http://localhost:8000 for the queue dashboard or /docs for Swagger. Or install requirements-dev.txt in a virtual environment and run `uvicorn app.main:app` and `python -m app.worker` in separate terminals.
 
 ```bash
 curl -i -X POST http://localhost:8000/jobs \
@@ -17,6 +17,12 @@ curl -i -X POST http://localhost:8000/jobs \
 ```
 
 The first submission returns 202 and Location. The same key and payload return the original job (200); different payload under the same key returns 409. GET /jobs/{id} returns status and result. POST /jobs/{id}/cancel cancels a queued job; running jobs are not interrupted. GET /stats returns counts by state.
+
+## Dashboard
+
+Submit sample jobs, inspect counts and filter recent jobs by state. A queued job can be cancelled from its row. The dashboard refreshes automatically every three seconds; a worker must be running for execution.
+
+`GET /jobs?status=queued&limit=50&offset=0` returns a bounded page of jobs, newest first. Offset pagination is intended for this small single-user demo; under concurrent submissions a page may shift.
 
 ## Architecture
 

@@ -81,6 +81,17 @@ class JobStore:
         with self.connect() as db:
             return self.public(db.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone())
 
+    def list_jobs(self, status=None, limit=50, offset=0):
+        with self.connect() as db:
+            sql = "SELECT * FROM jobs"
+            params = []
+            if status is not None:
+                sql += " WHERE status=?"
+                params.append(status)
+            sql += " ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?"
+            rows = db.execute(sql, (*params, limit, offset)).fetchall()
+            return [self.public(row) for row in rows]
+
     def stats(self):
         with self.connect() as db:
             result = dict.fromkeys(STATES, 0)
