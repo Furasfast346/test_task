@@ -1,9 +1,6 @@
 __pycache__/
-*.py[cod]
 .pytest_cache/
 .venv/
+runtime/
 .env
-.coverage
-htmlcov/
-.idea/
-.vscode/
+*.sqlite3*

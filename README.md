@@ -1,89 +1,35 @@
-# Deribit Price Tracker
+# Durable Job Queue
 
-Backend-сервис для сбора индексных цен BTC/USD и ETH/USD с криптобиржи Deribit с периодичностью в одну минуту и предоставления истории через REST API.
+A FastAPI API and a separate worker for persistent jobs. Submit a job, poll its status, cancel a queued job or inspect queue statistics. The example handler aggregates integer monetary amounts; the focus is scheduling and failure recovery.
 
-## Технологии
-
-- Python 3.12+
-- FastAPI
-- PostgreSQL, SQLAlchemy, Alembic
-- Celery, Redis
-- aiohttp
-- Docker Compose, pytest
-
-## Архитектура
-
-- `DeribitClient` — получение цен через публичный API Deribit.
-- `PriceCollector` — сбор и сохранение цен.
-- `PriceRepository` — работа с базой данных.
-- Celery Beat и Celery Worker — планирование и выполнение фоновых задач.
-- FastAPI — предоставление REST API.
-
-## Запуск
-
-Требуются Docker Engine и Docker Compose.
-
-1. Создайте файл `.env` на основе примера:
-
-   ```bash
-   cp .env.example .env
-   ```
-
-2. Запустите сервисы:
-
-   ```bash
-   docker compose up --build -d
-   ```
-
-3. Откройте документацию API: [http://localhost:8000/docs](http://localhost:8000/docs).
-
-Просмотр логов:
+## Run
 
 ```bash
-docker compose logs -f api worker beat
+docker compose up --build
 ```
 
-Остановка сервисов:
+Open http://localhost:8000/docs. Or install requirements-dev.txt in a virtual environment and run `uvicorn app.main:app` and `python -m app.worker` in separate terminals.
 
 ```bash
-docker compose down
+curl -i -X POST http://localhost:8000/jobs \
+  -H 'Content-Type: application/json' -H 'Idempotency-Key: report-001' \
+  -d '{"values_cents":[1200,3400,-500],"max_attempts":3}'
 ```
 
-Данные PostgreSQL сохраняются в Docker volume. Для удаления данных вместе с томом выполните `docker compose down -v`.
+The first submission returns 202 and Location. The same key and payload return the original job (200); different payload under the same key returns 409. GET /jobs/{id} returns status and result. POST /jobs/{id}/cancel cancels a queued job; running jobs are not interrupted. GET /stats returns counts by state.
 
-## API
+## Architecture
 
-Все эндпоинты используют метод `GET`. Поддерживаемые тикеры: `btc_usd` и `eth_usd`.
+API → SQLite queue ← worker. Both processes share a database. The worker claims a job in a short atomic write transaction, then releases the DB lock before execution. It writes results only while it owns a valid lease. Expired claims can be recovered, exhausted jobs fail, and handler failures trigger bounded exponential backoff.
 
-| Эндпоинт | Описание |
-|---|---|
-| `/api/v1/prices?ticker=btc_usd` | Получение всей истории цен |
-| `/api/v1/prices/latest?ticker=eth_usd` | Получение последней цены |
-| `/api/v1/prices/by-date?ticker=btc_usd&date=2026-10-14` | Получение цен за дату в UTC |
-| `/health` | Проверка работоспособности сервиса |
+Delivery is at least once, not exactly once. A crash after execution may cause re-execution. The demo handler is pure and can be repeated safely. A unique database key prevents duplicate submission. Cancellation and claiming are serialized.
 
-Для эндпоинта `by-date` параметр `date` обязателен и должен иметь формат `YYYY-MM-DD`.
+SQLite suits a single-host demo; use PostgreSQL or a proper broker for larger workloads. The worker assumes short jobs, and does not renew leases automatically. The API has no tenant isolation, quotas or authentication. Do not expose it directly on the internet.
 
-Ответы с историей содержат список `items` и количество записей `count`. Записи о цене включают `id`, `ticker`, `price` и `timestamp` — время в формате UNIX timestamp в секундах.
-
-При отсутствии данных для запрошенной последней цены возвращается `404 Not Found`. Некорректные параметры приводят к `422 Unprocessable Entity`.
-
-## Запуск тестов
-
-Для локального запуска потребуется Python 3.12+.
+## Verification
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-pytest -q
+python -m pytest -q
 ```
 
-Тесты API используют SQLite в памяти и не требуют запущенных PostgreSQL или Deribit.
-
-## Примечания
-
-- Миграции базы данных применяются автоматически при запуске API через Docker Compose.
-- Celery Beat должен работать в одном экземпляре, чтобы избежать дублирования задач.
-- Цены получаются через публичный эндпоинт [Deribit API — get_index_price](https://docs.deribit.com/api-reference/market-data/public-get_index_price).
-# test_task
+Tests cover HTTP validation, idempotency, concurrent claims and submissions, retries, stale leases, exhaustion, cancellation and queue counts. The previous market collector is preserved in the [legacy branch](https://github.com/Furasfast346/test_task/tree/archive/legacy-market-collector).
