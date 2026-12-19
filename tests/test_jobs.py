@@ -105,3 +105,19 @@ def test_cannot_cancel_running_job(store):
     store.claim()
     with TestClient(create_app(store)) as client:
         assert client.post(f'/jobs/{job["id"]}/cancel').status_code == 409
+
+
+@pytest.mark.parametrize("attempts", [0, -1, True, 1.5])
+def test_store_rejects_invalid_attempt_budget(store, attempts):
+    with pytest.raises(ValueError, match="max_attempts"):
+        store.submit("invalid", {"values_cents": [1]}, max_attempts=attempts)
+    assert store.list_jobs() == []
+
+
+@pytest.mark.parametrize("lease", [0, -1, float("inf"), float("nan"), True])
+def test_invalid_lease_does_not_claim_job(store, lease):
+    job, _ = store.submit("lease-guard", {"values_cents": [1]})
+    with pytest.raises(ValueError, match="lease_seconds"):
+        store.claim(lease_seconds=lease)
+    assert store.get(job["id"])["status"] == "queued"
+    assert store.get(job["id"])["attempts"] == 0
