@@ -35,7 +35,7 @@ flowchart LR
     Q --> A
 ```
 
-A short write transaction claims work and issues a lease token. Execution happens outside the transaction. A worker can commit its result only while it owns a valid lease; expired claims can be recovered. Handler errors trigger bounded exponential backoff.
+The store rejects non-positive retry budgets and non-positive or non-finite lease durations before changing durable state. A short write transaction claims work and issues a lease token. Execution happens outside the transaction. A worker can commit its result only while it owns a valid lease; expired claims can be recovered. Handler errors trigger bounded exponential backoff.
 
 ## API
 
