@@ -1,6 +1,7 @@
 """Durable job storage. SQLite serializes short write transactions."""
 import hashlib
 import json
+import math
 import sqlite3
 import time
 import uuid
@@ -58,6 +59,8 @@ class JobStore:
         return data
 
     def submit(self, key: str, payload: dict, max_attempts: int = 3):
+        if type(max_attempts) is not int or max_attempts < 1:
+            raise ValueError("max_attempts must be a positive integer")
         encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
         fingerprint = hashlib.sha256(f"{max_attempts}:{encoded}".encode()).hexdigest()
         now = time.time()
@@ -114,6 +117,8 @@ class JobStore:
             return self.public(row)
 
     def claim(self, lease_seconds: float = 30, *, now: float | None = None):
+        if isinstance(lease_seconds, bool) or not math.isfinite(lease_seconds) or lease_seconds <= 0:
+            raise ValueError("lease_seconds must be positive and finite")
         now = time.time() if now is None else now
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
